@@ -87,7 +87,7 @@ textarea{width:100%;min-height:120px}#drop{border:2px dashed var(--line);padding
  <div class="box"><div class="bar">🕒<span class="push chip ok" id="done" hidden>Done</span></div><div id="clock">00:00.0</div><div class="track"><div id="bar"></div></div></div>
  <div class="box"><b>🏆 Leaderboard</b><table id="board"></table></div>
  <div class="box"><b>🌐 Rooms</b><p>You’re in <b id="roomname"></b>. Join <a href="#room=lobby">lobby</a>, <a href="#room=science">science</a>, <a href="#room=history">history</a> or <a href="#room=hsquizbowl">hsquizbowl</a>.</p></div>
- <div class="box"><b>🔧 Settings</b>
+ <div class="box"><b>🔧 Settings</b><div id="adminbox"></div>
   <input id="user" class="wide" maxlength="24" aria-label="Username">
   <select id="team" class="wide" aria-label="Scoring mode"><option value="">Individual</option><option>Team A</option><option>Team B</option></select>
   <label><input type="checkbox" data-o="recent"> Points earned in last 50 questions</label>
@@ -302,7 +302,7 @@ function board(){
   ...teams.map(t=>tr(['',el('span',all.filter(p=>p.team===t).reduce((a,p)=>a+p.score,0),'pill'),t+' total',''])));
 }
 function stats(){$('stats').replaceChildren(...Object.entries({Score:shown(),Correct:st.correct,Incorrect:st.wrong,Powers:st.powers,Seen:st.seen}).map(([k,v])=>{const d=el('div');d.append(el('b',k),el('span',v));return d}));
- try{sessionStorage.setItem('pb2:score:'+room.key,JSON.stringify({st,log,team}))}catch{}
+ try{localStorage.setItem('pb2:score:'+room.key+account,JSON.stringify({st,log,team}))}catch{}
  board();send({type:'me',p:mine()})}
 function renderDecks(){$('deck').replaceChildren(...decks.map(d=>{const o=el('option',`${d.name} (${d.qs.length})`);o.value=d.id;return o}));$('deck').value=cur.id}
 function clearQ(){stop();$('card').className='';$('result').textContent='';$('title').textContent='';$('bar').style.width=0;clockShow(0);$('done').hidden=true;last=null;document.querySelector('[data-a=override]').disabled=true}
@@ -495,11 +495,11 @@ function validateRoomPass(raw){
 const stash=new Map();
 const hashPass=()=>new URLSearchParams(location.hash.slice(1)).get('room');
 function enterRoom(v){
- room=v;let saved={};try{saved=JSON.parse(sessionStorage.getItem('pb2:score:'+v.key))||{}}catch{}
+ room=v;let saved={};try{saved=JSON.parse(localStorage.getItem('pb2:score:'+v.key+account))||{}}catch{}
  Object.assign(st,{score:0,correct:0,wrong:0,powers:0,seen:0,negs:0},saved.st);log=saved.log||[];team=saved.team||'';$('team').value=team;
  const old=stash.get(v.key);$('history').replaceChildren(...old?.h||[]);$('feed').replaceChildren(...old?.f||[]);
  joinedAt=now();hydrated=false;qAt=0;try{sessionStorage.setItem('pb2:ok:'+v.key,1)}catch{}
- net=RoomTransport(v.key,onRoomMessage,()=>{send({type:'hello'});send({type:'me',p:mine()})});
+ net=RoomTransport(v.key,m=>onRoomMessage(m),()=>{send({type:'hello'});send({type:'me',p:mine()})});
  if(hashPass()!==v.pass)location.hash='room='+encodeURIComponent(v.pass);
  $('roomname').textContent=v.pass;document.title=v.pass+' | Protobowl 2.0';
  store.set('pb2:recent',[v.pass,...store.get('pb2:recent',[]).filter(x=>x.toLowerCase()!==v.key)].slice(0,5));menu();
@@ -643,6 +643,117 @@ $('wpm').value=store.get('td-wpm350',350);
 ($('wpm').oninput=()=>{$('wpmv').textContent=$('wpm').value+' WPM';store.set('td-wpm350',+$('wpm').value)})();
 $('key').value=store.get('td-key','');$('remember').checked=!!$('key').value;
 theme(store.get('td-theme','light'));renderDecks();stats();
+/* ===== Room rules: colors, shared timer, admin, settings log ===== */
+const PALETTE=['#2563eb','#059669','#d97706','#7c3aed','#e11d48','#0d9488','#4f46e5','#ea580c'],KEYS=['wpm','bonus','multi','skip','pause'];
+const fresh=k=>({key:k,admin:'',claimedAt:0,aRev:0,approved:[],settings:{wpm:350,bonus:false,multi:false,skip:true,pause:true},stamps:{},players:{},events:[]});
+let R=fresh(room.key),TM=null,asked=false,claimTimer;const pending=new Map();
+const loadRules=k=>{R={...fresh(k),...store.get('pb2:room:'+k,{})}};
+const save=()=>store.set('pb2:room:'+R.key,R),share=()=>{save();send({type:'room',R,TM})};
+const allowed=a=>R.key==='lobby'||a===R.admin||R.approved.includes(a);
+const adminOnline=()=>[...peers.values()].some(p=>p.account===R.admin);
+
+function assignPlayerColor(){Object.values(R.players).sort((a,b)=>a.joined-b.joined||a.id.localeCompare(b.id)).forEach((p,n)=>p.color=PALETTE[n%PALETTE.length])}
+function remember(id,d){R.players[id]={joined:now(),...R.players[id],...d,id};assignPlayerColor()}
+board=function(){
+ const {score,name,negs,team}=mine();remember(account,{score,name,negs,team,v:now()});
+ for(const p of peers.values())if(p.account!==account)remember(p.account,{score:p.score,name:p.name,negs:p.negs,team:p.team,v:now()});
+ save();const on=new Set([account,...[...peers.values()].map(p=>p.account)]),all=Object.values(R.players).sort((a,b)=>b.score-a.score);
+ const tr=(cells,tag='td')=>{const r=el('tr');r.append(...cells.map(c=>{const d=el(tag);d.append(c);return d}));return r};
+ $('board').replaceChildren(tr(['#','','Name','Negs'],'th'),...all.map(p=>{
+  const off=!on.has(p.id),pill=el('span',p.score,'pill'),who=el('span',p.name+(p.id===account?' (you)':'')+(p.team?` (${p.team})`:''));
+  pill.style.background=off?'#9ca3af':p.color;if(p.id===R.admin)who.append(el('small',' Admin','mute'));
+  const r=tr([String(1+all.filter(o=>o.score>p.score).length),pill,who,String(p.negs||0)]);if(off)r.style.opacity=.55;return r}));
+};
+
+/* --- settings, access requests, announcements --- */
+const words4={wpm:v=>`changed reading speed to ${v} WPM`,bonus:v=>(v?'enabled':'disabled')+' bonus questions',multi:v=>(v?'allowed':'stopped')+' multiple buzzes',skip:v=>(v?'allowed':'stopped')+' players skipping questions',pause:v=>(v?'allowed':'stopped')+' players pausing questions'};
+function logSettingsChange(e){if(R.events.some(x=>x.id===e.id))return;R.events=[...R.events,e].slice(-30);note(`${e.name} ${words4[e.key](e.val)}`)}
+function applySettings(){
+ for(const k of KEYS)if(k!=='wpm')opt[k]=R.settings[k];
+ $('wpm').value=R.settings.wpm;$('wpmv').textContent=R.settings.wpm+' WPM';
+ const ok=allowed(account);
+ document.querySelectorAll('[data-o]').forEach(c=>{if(c.dataset.o!=='recent'){c.checked=opt[c.dataset.o];c.disabled=!ok}});
+ for(const id of['wpm','deck','del','open'])$(id).disabled=!ok;
+ if(!opt.pause&&paused)pause();setState(state);panel();
+}
+function changeSetting(key,val){
+ if(!allowed(account)||R.settings[key]===val)return applySettings();
+ const e={id:me+now(),account,name,key,val,at:now()};R.settings[key]=val;R.stamps[key]=e.at;
+ logSettingsChange(e);save();send({type:'set',e});applySettings();
+}
+function requestSettingsAccess(){if(!adminOnline())return note('The admin is offline. Try again when they are back.');asked=true;send({type:'ask',account,name});panel()}
+function approveSettingsAccess(id,ok){
+ if(R.admin!==account)return;pending.delete(id);
+ R.approved=R.approved.filter(a=>a!==id);if(ok)R.approved.push(id);R.aRev++;share();send({type:'answer',to:id,ok});applySettings();
+}
+function panel(){
+ const box=$('adminbox'),btn=(t,f)=>{const b=el('button',t);b.onclick=f;return b},line=(...x)=>{const d=el('div',null,'row');d.append(...x);return d};
+ box.replaceChildren();if(R.key==='lobby')return;
+ if(R.admin===account){
+  for(const [id,who] of pending)box.append(line(who+' wants access',btn('Approve',()=>approveSettingsAccess(id,true)),btn('Deny',()=>approveSettingsAccess(id,false))));
+  for(const id of R.approved)box.append(line((R.players[id]?.name||'Player')+' has access',btn('Revoke',()=>approveSettingsAccess(id,false))));
+ }else if(!allowed(account)){const b=btn(asked?'Request sent':'Request access',requestSettingsAccess);b.disabled=asked||!R.admin;box.append(line('Settings are locked.',b))}
+}
+function merge(x){
+ if(x.key!==R.key)return;
+ if(x.admin&&(!R.admin||x.claimedAt<R.claimedAt||x.admin===R.admin&&x.aRev>R.aRev))Object.assign(R,{admin:x.admin,claimedAt:x.claimedAt,aRev:x.aRev,approved:x.approved});
+ for(const k of KEYS)if((x.stamps[k]||0)>(R.stamps[k]||0)){R.settings[k]=x.settings[k];R.stamps[k]=x.stamps[k]}
+ for(const p of Object.values(x.players)){const old=R.players[p.id];R.players[p.id]={...(old&&old.v>p.v?old:p),joined:Math.min(p.joined,old?.joined??p.joined)}}
+ x.events.forEach(logSettingsChange);assignPlayerColor();save();applySettings();board();
+}
+
+/* --- one shared question timer --- */
+const delay=w=>60000/TM.wpm*(/[.!?]["”)]?$/.test(w)?2:/[,;:]$/.test(w)?1.4:1);
+const remAt=at=>TM.status==='running'?Math.max(0,TM.remainingMs-Math.max(0,at-TM.startedAt)):TM.frozenRemainingMs;
+function syncTimerState(status,at=now()){
+ if(!TM||!q||TM.qid!==q.question||TM.status==='done')return;const left=remAt(at),run=status==='running';
+ TM={...TM,status,rev:TM.rev+1,remainingMs:run?left:TM.remainingMs,startedAt:run?at:TM.startedAt,frozenRemainingMs:run?null:status==='done'?0:left};send({type:'timer',TM});
+}
+function handleBuzzFreeze(at){
+ if(!TM||!(TM.status==='running'||TM.status==='buzzed'&&at<TM.claimAt))return;
+ TM={...TM,status:'buzzed',claimAt:at,frozenRemainingMs:Math.max(0,TM.remainingMs-(at-TM.startedAt))};
+}
+const takeTimer=x=>{if(x&&(!TM||TM.qid!==x.qid||x.rev>TM.rev))TM=x};
+tick=deadTime=()=>{};
+countdown=(ms,total,done)=>{clearInterval(clock);const end=Date.now()+ms;clock=setInterval(()=>{const left=end-Date.now();$('gi').firstElementChild.textContent=`✏️ Guess ${(Math.max(0,left)/1000).toFixed(1)}s`;if(left<=0){clearInterval(clock);done()}},100)};
+setInterval(()=>{
+ if(!q||!TM||TM.qid!==q.question)return;const left=remAt(now());clockShow(left);$('bar').style.width=left/TM.durationMs*100+'%';$('done').hidden=TM.status!=='done';
+ if(state!=='reading'&&state!=='locked')return;
+ let t=0,n=0;while(n<words.length&&t<=TM.durationMs-left)t+=delay(words[n++]);while(i<n)$('q').children[i++].classList.add('on');
+ if(TM.status==='running'&&left<=0&&state==='reading'){TM={...TM,status:'done',frozenRemainingMs:0};finish('dead')}
+},50);
+
+/* --- hooks into the existing game --- */
+const o={next,buzz,submit,release,enterRoom,onRoomMessage,pause:acts.pause,override:acts.override};
+next=function(remote){const before=q;o.next(remote);
+ if(!remote&&state==='reading'&&q!==before){TM={qid:q.question,wpm:R.settings.wpm,rev:1,status:'running',startedAt:now(),frozenRemainingMs:null};TM.durationMs=TM.remainingMs=words.reduce((a,w)=>a+delay(w),5000);send({type:'timer',TM})}};
+buzz=acts.buzz=function(){const was=state;o.buzz();if(was==='reading'&&state==='buzzed'){handleBuzzFreeze(lock.at);TM.rev++;send({type:'timer',TM})}};
+submit=acts.submit=function(){const was=state;o.submit();if(was==='buzzed'&&state!=='buzzed')syncTimerState(state==='revealed'&&/ok|gold/.test($('card').className)?'done':'running')};
+release=function(){o.release();setTimeout(()=>{if(TM?.status==='buzzed'&&!lock){TM={...TM,status:'running',remainingMs:TM.frozenRemainingMs,startedAt:now()}}},1500)};
+acts.pause=()=>{const p=paused;o.pause();if(p!==paused)syncTimerState(paused?'paused':'running')};
+acts.override=()=>{o.override();if(state==='revealed')syncTimerState('done')};
+onRoomMessage=function(m){
+ if(m.type==='timer')return takeTimer(m.TM);
+ if(m.type==='room'){takeTimer(m.TM);return merge(m.R)}
+ if(m.type==='set'){const e=m.e;if(!allowed(e.account)||!KEYS.includes(e.key)||e.at<(R.stamps[e.key]||0))return;R.settings[e.key]=e.key==='wpm'?Math.min(600,Math.max(100,+e.val||350)):!!e.val;R.stamps[e.key]=e.at;logSettingsChange(e);save();return applySettings()}
+ if(m.type==='ask'){if(R.admin===account){pending.set(m.account,m.name);note(m.name+' asked for settings access');panel()}return}
+ if(m.type==='answer'){if(m.to===account){asked=false;note(m.ok?'You now have settings access.':'Settings access was declined or removed.');panel()}return}
+ if(m.type==='claim')handleBuzzFreeze(m.at);
+ o.onRoomMessage(m);
+ if(m.type==='hello')share();
+ if(m.type==='me'||m.type==='bye'){board();panel()}
+};
+function joinRules(){
+ TM=null;asked=false;pending.clear();clearTimeout(claimTimer);R.events.forEach(e=>note(`${e.name} ${words4[e.key](e.val)}`));
+ claimTimer=setTimeout(()=>{if(!R.admin&&R.key!=='lobby'){R.admin=account;R.claimedAt=now();share();board();applySettings()}},3000);
+ applySettings();board();
+}
+enterRoom=function(v){loadRules(v.key);o.enterRoom(v);joinRules()};
+$('wpm').oninput=()=>$('wpmv').textContent=$('wpm').value+' WPM';
+$('wpm').onchange=()=>changeSetting('wpm',+$('wpm').value);
+document.querySelectorAll('[data-o]').forEach(c=>{if(c.dataset.o!=='recent')c.onchange=()=>{changeSetting(c.dataset.o,c.checked);c.blur()}});
+loadRules(room.key);joinRules();
+
 </script>
 </body>
 </html>
