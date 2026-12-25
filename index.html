@@ -55,6 +55,8 @@ textarea{width:100%;min-height:120px}#drop{border:2px dashed var(--line);padding
 .pill{display:inline-block;min-width:28px;text-align:center;border-radius:12px;background:var(--mute);color:#fff;font-weight:bold;padding:0 8px}.pill.me{background:#3a87ad}
 #q .held:not(.buzz)::after,.qt .held:not(.buzz)::after{content:"❚❚";color:var(--warn);border:2px solid var(--warn);border-radius:4px;font-size:8px;padding:0 3px;margin-left:5px}
 #badge{font-size:12px;font-weight:bold;border:1px solid currentColor;border-radius:10px;padding:0 8px;color:var(--warn)}#badge.live{color:var(--ok)}
+@media(max-width:850px){#top{flex-wrap:wrap;padding:8px 12px}#top i{display:none}main>*{min-width:0}table{table-layout:auto;font-size:13px}.gi input,select{max-width:100%;min-width:0}}
+[data-a=skip]{display:none}#board td:nth-child(3),#board th:nth-child(3){text-align:left}#board th:nth-child(2){width:1%}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center}.mute{color:var(--mute)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -152,7 +154,7 @@ const opt=store.get('td-opt',{bonus:false,multi:false,skip:true,pause:true});
 const stars=new Set(store.get('td-stars',[]));
 let me='';try{if(performance.getEntriesByType?.('navigation')[0]?.type==='reload')me=sessionStorage.getItem('pb2:cid')||''}catch{}
 me=me||Math.random().toString(36).slice(2,12);try{sessionStorage.setItem('pb2:cid',me)}catch{}
-let name=store.get('td-user','Player-'+me.slice(0,3)),round=0,logged=false;
+let name=store.get('td-user','Player-'+me.slice(0,3)),round=0,logged=false;store.set('td-user',name);
 const peers=new Map();
 /* === Config: window.PB2_CONFIG for static hosts, otherwise /api/config on Vercel === */
 let offset=0,remote=false,account=store.get('pb2:account');
@@ -208,7 +210,7 @@ const shown=()=>opt.recent?log.slice(-50).reduce((a,b)=>a+b,0):st.score;
 let ver=Date.now(),joinedAt=0,qAt=0,hydrated=false;
 const mine=()=>({epoch:window.pbEpoch,v:++ver,account,joinedAt,name,team,score:shown(),negs:st.negs||0,prompts:st.prompts||0,powers:st.powers,correct:st.correct,wrong:st.wrong});
 function setState(x){state=x;document.body.dataset.s=x;const live=x==='reading';
- $('pbtn').textContent=live&&!paused?'Pause':'Resume';$('pbtn').disabled=!live||!opt.pause;$('bbtn').disabled=!live||paused&&!opt.pause;
+ $('pbtn').textContent=live&&paused?'Resume':'Pause';$('pbtn').disabled=!live||!opt.pause;$('bbtn').disabled=!live||paused&&!opt.pause;
  $('guess').inert=x!=='buzzed';const n=document.querySelector('.info[data-a=next]');n.textContent=live?'Skip':'Next';n.disabled=x==='buzzed'||x==='locked'||live&&!opt.skip}
 const still=matchMedia('(prefers-reduced-motion: reduce)');
 const rows=new Map();
@@ -286,6 +288,7 @@ function snapshot(to){
 }
 function hydrate(m){
  if(hydrated)return;hydrated=true;
+ if(m.hist.length||m.feed.length)$('history').querySelectorAll(':scope>div.mute').forEach(d=>d.remove());
  for(const h of m.hist){const item=el('article',null,'item'),head=el('div',null,'strip'),ans=el('span',null,'push'),th=el('div',null,'thread');
   ans.append(...answerLine(h.x));head.append(h.info,ans);th.append(...h.lines.map(t=>el('div',t)));item.append(head,th);item._d={info:h.info,x:h.x};$('history').append(item)}
  $('feed').append(...m.feed.map(t=>el('div',t,'mute')));
@@ -317,7 +320,7 @@ function next(remote){
  q=remote||queue.pop();words=q.question.trim().split(/\s+/);power=words.indexOf('(*)');i=0;paused=false;endLeft=5000;
  $('q').replaceChildren(...words.flatMap(w=>[w==='(*)'?el('span','✱','pm'):el('span',w),' ']));
  $('info').textContent=[q.source||cur.name,q.level||'Study',q.category||'General'].join(' / ');
- $('title').textContent=`Round ${q.round||round} · Question ${cur.qs.length-queue.length} of ${cur.qs.length}`;
+ $('title').textContent=`Round ${q.round||round||1} · Question ${cur.qs.length-queue.length} of ${cur.qs.length}`;
  $('meta').hidden=$('card').hidden=false;$('go').hidden=true;starShow();
  st.seen++;stats();setState('reading');tick();enter();if(!remote)send({type:'q',at:qAt=now(),item:{...q,source:q.source||cur.name}});
 }
@@ -659,7 +662,7 @@ board=function(){
  for(const p of peers.values())if(p.account!==account)remember(p.account,{score:p.score,name:p.name,negs:p.negs,prompts:p.prompts,powers:p.powers,team:p.team,v:now()});
  save();const on=new Set([account,...[...peers.values()].map(p=>p.account)]),all=Object.values(R.players).sort((a,b)=>b.score-a.score);
  const tr=(cells,tag='td')=>{const r=el('tr');r.append(...cells.map(c=>{const d=el(tag);d.append(c);return d}));return r};
- $('board').replaceChildren(tr(['#','','Name','Negs'],'th'),...all.map(p=>{
+ $('board').replaceChildren(tr(['#','','Name','Negs','Powers'],'th'),...all.map(p=>{
   const off=!on.has(p.id),pill=el('span',p.score,'pill'),who=el('span',p.name+(p.id===account?' (you)':'')+(p.team?` (${p.team})`:''));
   pill.style.background=off?'#9ca3af':p.color;if(p.id===R.admin)who.append(el('small',' Admin','mute'));
   const r=tr([String(1+all.filter(o=>o.score>p.score).length),pill,who,String(p.negs||0),String(p.powers||0)]);if(off)r.style.opacity=.55;return r}));
@@ -667,7 +670,7 @@ board=function(){
 
 /* --- settings, access requests, announcements --- */
 const words4={wpm:v=>`changed reading speed to ${v} WPM`,bonus:v=>(v?'enabled':'disabled')+' bonus questions',multi:v=>(v?'allowed':'stopped')+' multiple buzzes',skip:v=>(v?'allowed':'stopped')+' players skipping questions',pause:v=>(v?'allowed':'stopped')+' players pausing questions'};
-function logSettingsChange(e){if(R.events.some(x=>x.id===e.id))return;R.events=[...R.events,e].slice(-30);const line=`${e.name} ${words4[e.key](e.val)}`;e.at<joinedAt?$('history').append(el('div',line,'mute')):note(line)}
+function logSettingsChange(e){if(R.events.some(x=>x.id===e.id))return;R.events=[...R.events,e].slice(-30);const line=`${e.name} ${words4[e.key](e.val)}`;e.at<joinedAt?hydrated||$('history').append(el('div',line,'mute')):note(line)}
 function applySettings(){
  for(const k of KEYS)if(k!=='wpm')opt[k]=R.settings[k];
  $('wpm').value=R.settings.wpm;$('wpmv').textContent=R.settings.wpm+' WPM';
@@ -752,7 +755,7 @@ enterRoom=function(v){loadRules(v.key);o.enterRoom(v);joinRules()};
 $('wpm').oninput=()=>$('wpmv').textContent=$('wpm').value+' WPM';
 $('wpm').onchange=()=>changeSetting('wpm',+$('wpm').value);
 document.querySelectorAll('[data-o]').forEach(c=>{if(c.dataset.o!=='recent')c.onchange=()=>{changeSetting(c.dataset.o,c.checked);c.blur()}});
-loadRules(room.key);joinRules();
+loadRules(room.key);
 
 /* ===== Buzz rules, control announcements, forgiving grader ===== */
 words4.ctrl=v=>v;
@@ -966,6 +969,9 @@ setInterval(checkRoomExpiry,5000);
 if(!R.createdAt)setTimeout(()=>{if(!R.createdAt){stamp(now());share()}},3200);
 checkRoomExpiry();applyDistractionFreeFilter();renderHistoryPage();board();
 
+
+/* start room rules last: saved announcements need every module above */
+joinRules();
 </script>
 </body>
 </html>
