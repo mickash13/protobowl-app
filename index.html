@@ -206,7 +206,7 @@ let net=null,log=[],team='',room={key:'',pass:''};
 const send=m=>net&&net.send({...m,id:me});
 const shown=()=>opt.recent?log.slice(-50).reduce((a,b)=>a+b,0):st.score;
 let ver=Date.now(),joinedAt=0,qAt=0,hydrated=false;
-const mine=()=>({v:++ver,account,joinedAt,name,team,score:shown(),negs:st.negs||0,powers:st.powers,correct:st.correct,wrong:st.wrong});
+const mine=()=>({v:++ver,account,joinedAt,name,team,score:shown(),negs:st.negs||0,prompts:st.prompts||0,powers:st.powers,correct:st.correct,wrong:st.wrong});
 function setState(x){state=x;document.body.dataset.s=x;const live=x==='reading';
  $('pbtn').textContent=live&&!paused?'Pause':'Resume';$('pbtn').disabled=!live||!opt.pause;$('bbtn').disabled=!live||paused&&!opt.pause;
  $('guess').inert=x!=='buzzed';const n=document.querySelector('.info[data-a=next]');n.textContent=live?'Skip':'Next';n.disabled=x==='buzzed'||x==='locked'||live&&!opt.skip}
@@ -298,10 +298,10 @@ function board(){
  const all=[{...mine(),self:true},...peers.values()].sort((a,b)=>b.score-a.score);
  const tr=(cells,tag='td')=>{const r=el('tr');r.append(...cells.map(c=>{const d=el(tag);d.append(c);return d}));return r};
  const teams=['Team A','Team B'].filter(t=>all.some(p=>p.team===t));
- $('board').replaceChildren(tr(['#','','Name','Negs'],'th'),...all.map(p=>tr([String(1+all.filter(o=>o.score>p.score).length),el('span',p.score,'pill'+(p.self?' me':'')),p.name+(p.team?` (${p.team})`:''),String(p.negs||0)])),
+ $('board').replaceChildren(tr(['#','','Name','Negs','Prompts'],'th'),...all.map(p=>tr([String(1+all.filter(o=>o.score>p.score).length),el('span',p.score,'pill'+(p.self?' me':'')),p.name+(p.team?` (${p.team})`:''),String(p.negs||0)])),
   ...teams.map(t=>tr(['',el('span',all.filter(p=>p.team===t).reduce((a,p)=>a+p.score,0),'pill'),t+' total',''])));
 }
-function stats(){$('stats').replaceChildren(...Object.entries({Score:shown(),Correct:st.correct,Incorrect:st.wrong,Powers:st.powers,Seen:st.seen}).map(([k,v])=>{const d=el('div');d.append(el('b',k),el('span',v));return d}));
+function stats(){$('stats').replaceChildren(...Object.entries({Score:shown(),Correct:st.correct,Incorrect:st.wrong,Prompts:st.prompts||0,Seen:st.seen}).map(([k,v])=>{const d=el('div');d.append(el('b',k),el('span',v));return d}));
  try{localStorage.setItem('pb2:score:'+room.key+account,JSON.stringify({st,log,team}))}catch{}
  board();send({type:'me',p:mine()})}
 function renderDecks(){$('deck').replaceChildren(...decks.map(d=>{const o=el('option',`${d.name} (${d.qs.length})`);o.value=d.id;return o}));$('deck').value=cur.id}
@@ -461,7 +461,7 @@ function onRoomMessage(m){
  if(m.type==='hello'){send({type:'me',p:mine()});if([...peers].every(([id,p])=>id===m.id||p.joinedAt>joinedAt))snapshot(m.id)}
  if(m.type==='snap'&&m.to===me)hydrate(m);
  if(m.type==='pause'&&q&&m.qid===q.question&&state==='reading'&&paused!==m.paused)pause();
- if(m.type==='me'){const old=peers.get(m.id);if(old&&old.v>m.p.v)return;const isNew=!old;peers.set(m.id,{...m.p,lastSeen:Date.now()});if(isNew)note(nm(m.id,m.p.name),' joined the room');renameAll(m.id,m.p.name);board()}
+ if(m.type==='me'){const old=peers.get(m.id);if(old&&old.v>m.p.v)return;const isNew=!old;peers.set(m.id,{...m.p,lastSeen:Date.now()});announceJoin(m.id,m.p);renameAll(m.id,m.p.name);board()}
  if(m.type==='bye'){chats.forEach((r,did)=>{if(r.id===m.id)dropDraft(did)});if(lock&&lock.id===m.id)release();const p=peers.get(m.id);if(p)note(nm(m.id,p.name),' left the room');peers.delete(m.id);board()}
  if(m.type==='draft'||m.type==='commit')receiveChat(m);
  if(m.type==='skip'&&q&&m.qid===q.question)skipLine(m.id,m.name);
@@ -496,7 +496,7 @@ const stash=new Map();
 const hashPass=()=>new URLSearchParams(location.hash.slice(1)).get('room');
 function enterRoom(v){
  room=v;let saved={};try{saved=JSON.parse(localStorage.getItem('pb2:score:'+v.key+account))||{}}catch{}
- Object.assign(st,{score:0,correct:0,wrong:0,powers:0,seen:0,negs:0},saved.st);log=saved.log||[];team=saved.team||'';$('team').value=team;
+ Object.assign(st,{score:0,correct:0,wrong:0,powers:0,seen:0,negs:0,prompts:0},saved.st);log=saved.log||[];team=saved.team||'';$('team').value=team;
  const old=stash.get(v.key);$('history').replaceChildren(...old?.h||[]);$('feed').replaceChildren(...old?.f||[]);
  joinedAt=now();hydrated=false;qAt=0;try{sessionStorage.setItem('pb2:ok:'+v.key,1)}catch{}
  net=RoomTransport(v.key,m=>onRoomMessage(m),()=>{send({type:'hello'});send({type:'me',p:mine()})});
@@ -655,19 +655,19 @@ const adminOnline=()=>[...peers.values()].some(p=>p.account===R.admin);
 function assignPlayerColor(){Object.values(R.players).sort((a,b)=>a.joined-b.joined||a.id.localeCompare(b.id)).forEach((p,n)=>p.color=PALETTE[n%PALETTE.length])}
 function remember(id,d){R.players[id]={joined:now(),...R.players[id],...d,id};assignPlayerColor()}
 board=function(){
- const {score,name,negs,team}=mine();remember(account,{score,name,negs,team,v:now()});
- for(const p of peers.values())if(p.account!==account)remember(p.account,{score:p.score,name:p.name,negs:p.negs,team:p.team,v:now()});
+ const {score,name,negs,team,prompts}=mine();remember(account,{score,name,negs,team,prompts,v:now()});
+ for(const p of peers.values())if(p.account!==account)remember(p.account,{score:p.score,name:p.name,negs:p.negs,prompts:p.prompts,team:p.team,v:now()});
  save();const on=new Set([account,...[...peers.values()].map(p=>p.account)]),all=Object.values(R.players).sort((a,b)=>b.score-a.score);
  const tr=(cells,tag='td')=>{const r=el('tr');r.append(...cells.map(c=>{const d=el(tag);d.append(c);return d}));return r};
  $('board').replaceChildren(tr(['#','','Name','Negs'],'th'),...all.map(p=>{
   const off=!on.has(p.id),pill=el('span',p.score,'pill'),who=el('span',p.name+(p.id===account?' (you)':'')+(p.team?` (${p.team})`:''));
   pill.style.background=off?'#9ca3af':p.color;if(p.id===R.admin)who.append(el('small',' Admin','mute'));
-  const r=tr([String(1+all.filter(o=>o.score>p.score).length),pill,who,String(p.negs||0)]);if(off)r.style.opacity=.55;return r}));
+  const r=tr([String(1+all.filter(o=>o.score>p.score).length),pill,who,String(p.negs||0),String(p.prompts||0)]);if(off)r.style.opacity=.55;return r}));
 };
 
 /* --- settings, access requests, announcements --- */
 const words4={wpm:v=>`changed reading speed to ${v} WPM`,bonus:v=>(v?'enabled':'disabled')+' bonus questions',multi:v=>(v?'allowed':'stopped')+' multiple buzzes',skip:v=>(v?'allowed':'stopped')+' players skipping questions',pause:v=>(v?'allowed':'stopped')+' players pausing questions'};
-function logSettingsChange(e){if(R.events.some(x=>x.id===e.id))return;R.events=[...R.events,e].slice(-30);note(`${e.name} ${words4[e.key](e.val)}`)}
+function logSettingsChange(e){if(R.events.some(x=>x.id===e.id))return;R.events=[...R.events,e].slice(-30);const line=`${e.name} ${words4[e.key](e.val)}`;e.at<joinedAt?$('history').append(el('div',line,'mute')):note(line)}
 function applySettings(){
  for(const k of KEYS)if(k!=='wpm')opt[k]=R.settings[k];
  $('wpm').value=R.settings.wpm;$('wpmv').textContent=R.settings.wpm+' WPM';
@@ -684,7 +684,7 @@ function changeSetting(key,val){
 function requestSettingsAccess(){if(!adminOnline())return note('The admin is offline. Try again when they are back.');asked=true;send({type:'ask',account,name});panel()}
 function approveSettingsAccess(id,ok){
  if(R.admin!==account)return;pending.delete(id);
- R.approved=R.approved.filter(a=>a!==id);if(ok)R.approved.push(id);R.aRev++;share();send({type:'answer',to:id,ok});applySettings();
+ R.approved=R.approved.filter(a=>a!==id);if(ok)R.approved.push(id);R.aRev++;share();appendTimelineEvent(`${ok?'granted':'declined or removed'} settings access for ${R.players[id]?.name||'a player'}`);send({type:'answer',to:id,ok});applySettings();
 }
 function panel(){
  const box=$('adminbox'),btn=(t,f)=>{const b=el('button',t);b.onclick=f;return b},line=(...x)=>{const d=el('div',null,'row');d.append(...x);return d};
@@ -711,13 +711,13 @@ function syncTimerState(status,at=now()){
 }
 function handleBuzzFreeze(at){
  if(!TM||!(TM.status==='running'||TM.status==='buzzed'&&at<TM.claimAt))return;
- TM={...TM,status:'buzzed',claimAt:at,frozenRemainingMs:Math.max(0,TM.remainingMs-(at-TM.startedAt))};
+ TM={...TM,status:'buzzed',claimAt:at,buzzEnd:at+8000,buzzMs:8000,frozenRemainingMs:Math.max(0,TM.remainingMs-(at-TM.startedAt))};
 }
 const takeTimer=x=>{if(x&&(!TM||TM.qid!==x.qid||x.rev>TM.rev))TM=x};
 tick=deadTime=()=>{};
 countdown=(ms,total,done)=>{clearInterval(clock);const end=Date.now()+ms;clock=setInterval(()=>{const left=end-Date.now();$('gi').firstElementChild.textContent=`✏️ Guess ${(Math.max(0,left)/1000).toFixed(1)}s`;if(left<=0){clearInterval(clock);done()}},100)};
 setInterval(()=>{
- if(!q||!TM||TM.qid!==q.question)return;const left=remAt(now());clockShow(left);$('bar').style.width=left/TM.durationMs*100+'%';$('done').hidden=TM.status!=='done';
+ if(!q||!TM||TM.qid!==q.question)return;const left=remAt(now());renderTimerWidget(left);
  if(state!=='reading'&&state!=='locked')return;
  let t=0,n=0;while(n<words.length&&t<=TM.durationMs-left)t+=delay(words[n++]);while(i<n)$('q').children[i++].classList.add('on');
  if(TM.status==='running'&&left<=0&&state==='reading'){TM={...TM,status:'done',frozenRemainingMs:0};finish('dead')}
@@ -726,7 +726,7 @@ setInterval(()=>{
 /* --- hooks into the existing game --- */
 const o={next,buzz,submit,release,enterRoom,onRoomMessage,pause:acts.pause,override:acts.override};
 next=function(remote){const before=q;o.next(remote);
- if(!remote&&state==='reading'&&q!==before){TM={qid:q.question,wpm:R.settings.wpm,rev:1,status:'running',startedAt:now(),frozenRemainingMs:null};TM.durationMs=TM.remainingMs=words.reduce((a,w)=>a+delay(w),5000);send({type:'timer',TM})}};
+ if(!remote&&state==='reading'&&q!==before){TM={qid:q.question,wpm:R.settings.wpm,rev:1,status:'running',startedAt:now(),frozenRemainingMs:null};TM.durationMs=TM.remainingMs=R.settings.fixed?(R.settings.secs||25)*1000:words.reduce((a,w)=>a+delay(w),5000);send({type:'timer',TM})}};
 buzz=acts.buzz=function(){const was=state;o.buzz();if(was==='reading'&&state==='buzzed'){handleBuzzFreeze(lock.at);TM.rev++;send({type:'timer',TM})}};
 submit=acts.submit=function(){const was=state;o.submit();if(was==='buzzed'&&state!=='buzzed')syncTimerState(state==='revealed'&&/ok|gold/.test($('card').className)?'done':'running')};
 release=function(){o.release();setTimeout(()=>{if(TM?.status==='buzzed'&&!lock){TM={...TM,status:'running',remainingMs:TM.frozenRemainingMs,startedAt:now()}}},1500)};
@@ -735,7 +735,7 @@ acts.override=()=>{o.override();if(state==='revealed')syncTimerState('done')};
 onRoomMessage=function(m){
  if(m.type==='timer')return takeTimer(m.TM);
  if(m.type==='room'){takeTimer(m.TM);return merge(m.R)}
- if(m.type==='set'){const e=m.e;if(!allowed(e.account)||!KEYS.includes(e.key)||e.at<(R.stamps[e.key]||0))return;R.settings[e.key]=e.key==='wpm'?Math.min(600,Math.max(100,+e.val||350)):!!e.val;R.stamps[e.key]=e.at;logSettingsChange(e);save();return applySettings()}
+ if(m.type==='set'){const e=m.e;if(!allowed(e.account)||!KEYS.includes(e.key)||e.at<(R.stamps[e.key]||0))return;R.settings[e.key]=cleanSetting(e.key,e.val);R.stamps[e.key]=e.at;logSettingsChange(e);save();return applySettings()}
  if(m.type==='ask'){if(R.admin===account){pending.set(m.account,m.name);note(m.name+' asked for settings access');panel()}return}
  if(m.type==='answer'){if(m.to===account){asked=false;note(m.ok?'You now have settings access.':'Settings access was declined or removed.');panel()}return}
  if(m.type==='claim')handleBuzzFreeze(m.at);
@@ -744,7 +744,7 @@ onRoomMessage=function(m){
  if(m.type==='me'||m.type==='bye'){board();panel()}
 };
 function joinRules(){
- TM=null;asked=false;pending.clear();clearTimeout(claimTimer);R.events.forEach(e=>note(`${e.name} ${words4[e.key](e.val)}`));
+ TM=null;asked=false;pending.clear();clearTimeout(claimTimer);if(!$('history').children.length)$('history').append(...[...R.events].reverse().map(e=>el('div',`${e.name} ${words4[e.key](e.val)}`,'mute')));
  claimTimer=setTimeout(()=>{if(!R.admin&&R.key!=='lobby'){R.admin=account;R.claimedAt=now();share();board();applySettings()}},3000);
  applySettings();board();
 }
@@ -821,6 +821,75 @@ function evaluateAnswer(given,item){
  return g.length>=4&&Y.some(a=>isStem(g,a)||a.startsWith(g)||dl(g,a)<=(a.length<=8?2:3)&&a.length>=5)?'prompt':'wrong';
 }
 judge=evaluateAnswer;
+
+/* ===== Timer widget, single timeline, prompts, decks/sources, fixed timer ===== */
+document.head.insertAdjacentHTML('beforeend','<style>#bar{background:#2b8fc9 repeating-linear-gradient(45deg,transparent 0 14px,#ffffff30 14px 28px)}</style>');
+function renderTimerWidget(left){
+ const buzz=TM.status==='buzzed',done=TM.status==='done';
+ const ms=done?0:buzz?Math.max(0,(TM.buzzEnd||0)-now()):left,total=buzz?TM.buzzMs:TM.durationMs;
+ const heat=Math.min(1,Math.max(0,1-ms/5000));
+ clockShow(ms);$('bar').style.width=(done?100:Math.min(100,(1-ms/total)*100))+'%';
+ $('bar').style.backgroundColor=buzz?`hsl(2,${60+heat*30}%,${66-heat*28}%)`:`hsl(${203+(done?0:heat*25)},62%,48%)`;
+ $('done').hidden=!buzz&&!done;$('done').textContent=buzz?'Buzz':'Done';$('done').className='push chip'+(buzz?'':' ask');
+}
+function appendTimelineEvent(text){
+ const e={id:me+':'+now()+Math.random(),name,key:'ctrl',val:text,at:now()};addControl(me,e);send({type:'ctrl',e});
+}
+/* archived questions take every finished feed line with them, in order */
+const render0=renderHistoryItem;
+renderHistoryItem=x=>{const lines=[...$('feed').children].filter(d=>![...chats.values()].some(c=>c.d===d)),item=render0(x);item.querySelector('.thread').append(...lines);return item};
+
+/* join, leave, reconnect: once per account */
+const present=new Set(),gone=new Set(),msg1=onRoomMessage;
+onRoomMessage=m=>{
+ if(m.type==='bye'){const p=peers.get(m.id);msg1(m);if(p&&![...peers.values()].some(o=>o.account===p.account)){present.delete(p.account);gone.add(p.account)}return}
+ msg1(m);
+};
+function announceJoin(id,p){if(p.account===account||present.has(p.account))return;present.add(p.account);note(nm(id,p.name),gone.delete(p.account)?' reconnected':' joined the room')}
+
+/* decks */
+const deck0=$('deck').onchange,del0=$('del').onclick,add0=addDeck;
+const deckNote=before=>{if(cur!==before){applySettings();appendTimelineEvent('switched deck to '+cur.name)}};
+$('deck').onchange=e=>{const b=cur;deck0(e);deckNote(b)};
+$('del').onclick=e=>{const b=cur;del0(e);deckNote(b)};
+addDeck=(qs,n)=>{const b=cur;add0(qs,n);deckNote(b)};
+
+/* sources and fixed timer (admin-locked through changeSetting) */
+const srcOf=x=>x.category||'General',blocked=()=>R.settings.blocked?.list||[];
+Object.assign(words4,{fixed:v=>(v?'turned on':'turned off')+' the fixed question timer',secs:v=>`set the fixed timer to ${v}s`,blocked:v=>`${v.on?'allowed':'blocked'} source ${v.src}`});
+KEYS.push('fixed','secs','blocked');
+function cleanSetting(k,v){
+ if(k==='wpm')return Math.min(600,Math.max(100,+v||350));if(k==='secs')return Math.min(60,Math.max(10,+v||25));
+ if(k==='blocked')return{list:(v?.list||[]).map(String),src:String(v?.src||''),on:!!v?.on};return!!v;
+}
+$('resetme').insertAdjacentHTML('beforebegin','<label><input type="checkbox" id="fixed"> Use fixed question timer</label><div id="secsrow" hidden><input id="secs" class="wide" type="range" min="10" max="60" aria-label="Fixed timer seconds"><span id="secsv"></span></div><div id="sources"></div>');
+function applyFixedTimerSetting(){
+ const on=!!R.settings.fixed,v=R.settings.secs||25,ok=allowed(account);
+ $('fixed').checked=on;$('secsrow').hidden=!on;$('secs').value=v;$('secsv').textContent=v+' seconds';$('fixed').disabled=$('secs').disabled=!ok;
+}
+function renderSources(){
+ $('sources').replaceChildren(el('b','Allowed sources'),...[...new Set(cur.qs.map(srcOf))].map(src=>{
+  const l=el('label'),c=el('input');c.type='checkbox';c.checked=!blocked().includes(src);c.disabled=!allowed(account);
+  c.onchange=()=>{queue=[];changeSetting('blocked',{list:c.checked?blocked().filter(x=>x!==src):[...blocked(),src],src,on:c.checked})};
+  l.append(c,' '+src);return l}));
+}
+const apply0=applySettings;applySettings=()=>{apply0();applyFixedTimerSetting();renderSources()};
+$('fixed').onchange=()=>changeSetting('fixed',$('fixed').checked);
+$('secs').oninput=()=>$('secsv').textContent=$('secs').value+' seconds';
+$('secs').onchange=()=>changeSetting('secs',+$('secs').value);
+const next1=next;next=remote=>{
+ if(!remote&&(!queue.length||queue.some(x=>blocked().includes(srcOf(x))))&&(state==='idle'||state==='revealed')){
+  const ok=cur.qs.filter(x=>!blocked().includes(srcOf(x)));queue=[...(ok.length?ok:cur.qs)].sort(()=>Math.random()-.5);round++}
+ next1(remote);
+};
+
+/* prompts counter */
+const submit1=submit;submit=acts.submit=()=>{
+ const had=TM?.promptUntil;submit1();
+ if(state==='buzzed'&&TM?.promptUntil&&TM.promptUntil!==had){st.prompts=(st.prompts||0)+1;TM={...TM,rev:TM.rev+1,buzzEnd:TM.promptUntil,buzzMs:7000};send({type:'timer',TM});stats()}
+};
+const reset0m=$('resetme').onclick;$('resetme').onclick=e=>{st.prompts=0;reset0m(e)};
+applySettings();stats();
 
 </script>
 </body>
