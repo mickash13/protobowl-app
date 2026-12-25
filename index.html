@@ -261,7 +261,7 @@ function skipLine(id,who){rows.set('skip-'+(++buzzN),{d:feed([nm(id,who),' skipp
 const now=()=>Date.now()+offset;
 function makeRow(bid,id,who){const typed=el('span'),tag=el('span');rows.set(bid,{d:feed([el('span','Buzz','chip'),nm(id,who),' ',typed,' ',tag]),typed,tag})}
 function setRow(bid,text,kind){const r=rows.get(bid);if(!r)return;if(text!=null){r.typed.textContent=text||(kind?'(blank)':'');r.typed.style.fontStyle=text?'':'italic'}
- if(kind){const [label,c]={power:['Power','gold'],right:['Correct','ok'],wrong:['Wrong','no'],prompt:['Prompt','ask'],lost:['lost the buzzer race','no']}[kind];r.tag.textContent=label;r.tag.className='chip '+c}}
+ if(kind){const [label,c]={power:['Power','gold'],right:['Correct','ok'],wrong:['Wrong','no'],prompt:['Prompt','ask'],lost:['lost the buzzer race','no']}[kind];r.d.firstChild.className='chip'+(['power','right','prompt'].includes(kind)?' ask':'');r.tag.textContent=label;r.tag.className='chip '+c}}
 function handleGuessInput(){if(state!=='buzzed'||!lock)return;const text=$('ans').value;setRow(lock.bid,text);send({type:'typing',bid:lock.bid,text})}
 
 /* === resolveBuzzRace: earliest timestamp wins, player id breaks exact ties === */
@@ -375,12 +375,12 @@ function submit(){
  if(promptAt&&given===promptText&&performance.now()-promptAt<600)return;
  if(remote&&lock&&now()-lock.at<600){const bid=lock.bid;setTimeout(()=>{if(lock?.bid===bid)submit()},600-(now()-lock.at));return}
  if(v==='prompt'&&!promptAt){
-  promptAt=performance.now();promptText=given;$('gi').classList.add('ask');$('hint').textContent='Prompt: be more specific (5 seconds)';
-  setRow(lock.bid,given,'prompt');send({type:'verdict',bid:lock.bid,text:given,kind:'prompt'});$('ans').focus();$('ans').select();countdown(5000,5000,submit);return}
+  promptAt=performance.now();promptText=given;$('gi').classList.add('ask');$('hint').textContent='Prompt: be more specific (7 extra seconds)';
+  setRow(lock.bid,given,'prompt');send({type:'verdict',bid:lock.bid,text:given,kind:'prompt'});$('ans').focus();$('ans').select();countdown(7000,7000,submit);return}
  stop();const ok=v==='right',kind=ok?(early()?'power':'right'):'wrong';
  const pts=ok?(early()?15:10):(buzzAt<words.length?-5:0);$('ans').blur();$('ans').value='';$('hint').textContent='';
  mineBuzz=given;setRow(lock.bid,given,kind);send({type:'verdict',bid:lock.bid,text:given,kind});lock=null;
- if(!ok&&opt.multi&&i<words.length){st.score+=pts;st.wrong++;log.push(pts);if(pts<0)st.negs++;last={pts,early:early()};document.querySelector('[data-a=override]').disabled=false;setState('reading');stats();tick();return}
+ if(!ok){st.score+=pts;st.wrong++;log.push(pts);if(pts<0)st.negs++;last={pts,early:early()};document.querySelector('[data-a=override]').disabled=false;setState('reading');stats();tick();return}
  finish(kind,given,pts);
 }
 function finish(kind,given='',pts=0){
@@ -753,6 +753,74 @@ $('wpm').oninput=()=>$('wpmv').textContent=$('wpm').value+' WPM';
 $('wpm').onchange=()=>changeSetting('wpm',+$('wpm').value);
 document.querySelectorAll('[data-o]').forEach(c=>{if(c.dataset.o!=='recent')c.onchange=()=>{changeSetting(c.dataset.o,c.checked);c.blur()}});
 loadRules(room.key);joinRules();
+
+/* ===== Buzz rules, control announcements, forgiving grader ===== */
+words4.ctrl=v=>v;
+document.body.insertAdjacentHTML('beforeend','<div id="toast" role="alert" hidden style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--red);color:#fff;padding:10px 18px;border-radius:6px;z-index:20"></div>');
+$('card').insertAdjacentHTML('afterend','<div id="ptimer" class="chip ask" hidden></div>');
+let toastTimer;
+function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2500)}
+function canPlayerBuzz(){return opt.multi||!(TM&&q&&TM.qid===q.question&&TM.buzzedPlayerIds?.includes(account))}
+
+/* control lines sit with their question, and are kept in the room's event list */
+function addControl(id,e){
+ if(R.events.some(x=>x.id===e.id))return;R.events=[...R.events,e].slice(-30);save();
+ rows.set(e.id,{d:feed([nm(id,e.name),' '+e.val],true)});
+}
+const control=(id,who,text)=>addControl(id,{id:id+':'+now(),name:who,key:'ctrl',val:text,at:now()});
+skipLine=(id,who)=>control(id,who,'skipped a question');
+function handleSkipPauseResume(){
+ const e={id:me+':'+now(),name,key:'ctrl',val:paused?'paused the question':'resumed the question',at:now()};
+ addControl(me,e);send({type:'ctrl',e});
+}
+const pause0=acts.pause;acts.pause=()=>{const p=paused;pause0();if(p!==paused)handleSkipPauseResume()};
+
+const buzz0=buzz;buzz=acts.buzz=()=>{if(state==='reading'&&!canPlayerBuzz())return toast('You have already buzzed once');buzz0()};
+const submit0=submit;
+function handleBuzzSubmit(){
+ const was=state;submit0();if(was!=='buzzed'||!TM)return;
+ if(state==='reading'){ /* wrong: question stays alive */
+  TM={...TM,rev:TM.rev+1,buzzedPlayerIds:[...TM.buzzedPlayerIds||[],account]};send({type:'timer',TM});
+  $('result').textContent='Wrong. The question continues.';
+ }else if(state==='buzzed'&&promptAt>1&&!(TM.promptUntil>now())){TM={...TM,rev:TM.rev+1,promptUntil:now()+7000};send({type:'timer',TM})}
+}
+submit=acts.submit=handleBuzzSubmit;
+const msg0=onRoomMessage;onRoomMessage=m=>m.type==='ctrl'?addControl(m.id,m.e):msg0(m);
+setInterval(()=>{
+ const left=TM?.status==='buzzed'&&q&&TM.qid===q.question?(TM.promptUntil||0)-now():0;
+ $('ptimer').hidden=left<=0;if(left>0)$('ptimer').textContent=`Prompt: ${(left/1000).toFixed(1)}s`;
+ if(TM?.status==='done'&&q&&TM.qid===q.question&&(state==='reading'||state==='locked'))finish('other');
+},100);
+
+/* --- grader --- */
+const baseJudge=judge,GENERIC=/^(energy|theory|law|equation|effect|theorem|principle|process|constant|disease|syndrome|reaction|force)$/;
+const isStem=(g,a)=>g.length>=4&&a.startsWith(g)&&g.length>=a.length*.7;
+function stemMatch(g,a){
+ const w=a.split(' ');if(w.length===1)return g.length>=6&&isStem(g,a)&&g.length>=a.length*.75;
+ const key=w.filter(x=>!GENERIC.test(x)&&x!=='of');return key.length===1&&key.length<w.length&&isStem(g,key[0]);
+}
+function evaluateAnswer(given,item){
+ const yes=[...item.accept||[]],ask=[...item.prompt||[]],no=[...item.reject||[]],read=norm(words.slice(0,buzzAt).join(' '));
+ const main=item.answer.replace(/[\[(]([^\])]*)[\])]/g,(_,inner)=>{
+  let list=yes;
+  for(let c of inner.split(';')){
+   c=c.trim();if(/^(do not|don't|reject)/i.test(c))list=no;else if(/^prompt/i.test(c))list=ask;else if(/^(accept|or)\b/i.test(c))list=yes;
+   let body=c.replace(/^(do not accept or prompt on|do not accept|don't accept|reject|prompt on|prompt|accept|or)\s+/i,''),into=list;
+   const cond=body.match(/^(.*?)\s+(after|before|until)\s+["“]?(.*?)["”]?(\s+(?:is|but|mentioned|read)\b.*)?$/i);
+   if(cond&&list===yes){body=cond[1];const seen=read.includes(norm(/^mention/i.test(cond[3])?body:cond[3]));into=(/after/i.test(cond[2])?seen:!seen)?yes:ask}
+   into.push(...body.split(/\s+or\s+|,\s*/));
+  }return''}).trim();
+ const clean={answer:main,accept:yes,prompt:ask,reject:no},g=norm(given),n=l=>l.map(x=>norm(String(x))).filter(Boolean),Y=n([main,...yes]),A=n(ask);
+ if(!g||n(no).includes(g))return'wrong';
+ if(Y.some(a=>close(g,a)))return'right';
+ if(A.some(a=>close(g,a)||isStem(g,a)))return'prompt';
+ if(Y.some(a=>stemMatch(g,a)))return'right';
+ const initials=Y.map(a=>a.split(' ').filter(w=>w!=='of').map(w=>w[0]).join(''));
+ if(g.length>=2&&initials.includes(g))return g.length>2?'right':'prompt';
+ const v=baseJudge(given,clean);if(v!=='wrong')return v;
+ return g.length>=4&&Y.some(a=>isStem(g,a)||a.startsWith(g)||dl(g,a)<=(a.length<=8?2:3)&&a.length>=5)?'prompt':'wrong';
+}
+judge=evaluateAnswer;
 
 </script>
 </body>
