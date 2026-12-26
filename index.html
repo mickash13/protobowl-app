@@ -832,13 +832,14 @@ judge=evaluateAnswer;
 /* ===== Timer widget, single timeline, prompts, decks/sources, fixed timer ===== */
 document.head.insertAdjacentHTML('beforeend','<style>#bar{background:#2b8fc9 repeating-linear-gradient(45deg,transparent 0 14px,#ffffff30 14px 28px)}</style>');
 function renderTimerWidget(left){
- const buzz=TM.status==='buzzed',done=TM.status==='done';
+ const buzz=TM.status==='buzzed',done=TM.status==='done',held=TM.status==='paused';
  const ms=done?0:buzz?Math.max(0,(TM.buzzEnd||0)-now()):left,total=buzz?TM.buzzMs:TM.durationMs;
  const heat=Math.min(1,Math.max(0,1-ms/5000));
  clockShow(ms);$('bar').style.width=(done?100:Math.min(100,(1-ms/total)*100))+'%';
- $('bar').style.backgroundColor=buzz?`hsl(2,${60+heat*30}%,${66-heat*28}%)`:!done&&ms<=5000?'#6fc3da':'#2b8fc9';
+ $('bar').style.backgroundColor=held?'#f0ad4e':buzz?`hsl(2,${60+heat*30}%,${66-heat*28}%)`:!done&&ms<=5000?'#6fc3da':'#2b8fc9';
  $('clock').style.color=buzz&&ms<=5000?`color-mix(in srgb,#d10f0f ${Math.round(heat*100)}%,var(--fg))`:'';
- $('done').hidden=!buzz&&!done;$('done').textContent=buzz?'Buzz':'Done';$('done').className='push chip'+(buzz?'':' ask');
+ $('done').hidden=!buzz&&!done&&!held;
+ if(buzz||done||held){$('done').textContent=held?'Paused':buzz?'Buzz':'Done';$('done').className='push chip'+(held?' paused':buzz?'':' ask')}
 }
 function appendTimelineEvent(text){
  const e={id:me+':'+now()+Math.random(),name,key:'ctrl',val:text,at:now()};addControl(me,e);send({type:'ctrl',e});
@@ -934,7 +935,7 @@ function renderHistoryPage(){
  const term=$('search').value.toLowerCase(),all=[...$('history').children].filter(d=>!(prefs.zen&&d.classList.contains('routine'))),hit=all.filter(d=>d.textContent.toLowerCase().includes(term)),pages=Math.max(1,Math.ceil(hit.length/PER));
  page=Math.min(Math.max(1,page),pages);const show=new Set(hit.slice((page-1)*PER,page*PER));
  for(const d of $('history').children)d.classList.toggle('offpage',!show.has(d));
- $('pageno').textContent='Page '+page;$('prev').disabled=page===1;$('nextpage').disabled=page===pages;
+ $('pageno').textContent=`Page ${page} of ${pages}`;$('prev').disabled=page===1;$('nextpage').disabled=page===pages;
 }
 $('search').oninput=()=>{page=1;renderHistoryPage()};
 $('prev').onclick=()=>{page--;renderHistoryPage()};$('nextpage').onclick=()=>{page++;renderHistoryPage()};
@@ -976,6 +977,43 @@ checkRoomExpiry();applyDistractionFreeFilter();renderHistoryPage();board();
 
 /* start room rules last: saved announcements need every module above */
 joinRules();
+/* ===== Paused badge, tooltips, page turns, quiet mode, deck width, medals ===== */
+document.head.insertAdjacentHTML('beforeend','<style>#done{transition:opacity .25s,visibility .25s}#done[hidden]{display:inline-block!important;opacity:0;visibility:hidden}.chip.paused{background:#ee8f00}#pbtn.resume{background:#2f8f46}button.off{opacity:.45}aside,.box{min-width:0}#settings select{width:100%;max-width:100%;min-width:0;text-overflow:ellipsis}#settings .bar>select{flex:1 0 100%}#feed,#history,#card,.strip{overflow-wrap:anywhere;min-width:0}</style>');
+
+/* 2. shortcut tooltips, and the green Resume button */
+function shortcutTips(){
+ const tip=(el,key)=>el&&(el.title='Shortcut key: '+key),next=document.querySelector('.info[data-a=next]');
+ tip(document.querySelector('[data-a=chat]'),'/ or Enter');tip(next,state==='reading'?'S':'J');tip($('go'),'J');tip($('pbtn'),'P');tip($('bbtn'),'Space');
+ if(prefs.zen)document.querySelector('[data-a=chat]').title='Chat is off in distraction-free mode (Shortcut key: / or Enter)';
+}
+const state0=setState;setState=x=>{state0(x);$('pbtn').classList.toggle('resume',x==='reading'&&paused);shortcutTips()};
+
+/* 4. distraction-free mode blocks chat */
+const openChat=chat;chat=acts.chat=()=>prefs.zen?toast('Chat is off while distraction-free mode is on. Untick it in Settings to chat.'):openChat();
+const filter0=applyDistractionFreeFilter;
+applyDistractionFreeFilter=()=>{filter0();document.querySelector('[data-a=chat]').classList.toggle('off',prefs.zen);if(prefs.zen&&draft)commitChatMessage(true);shortcutTips()};
+
+/* 3. page turn: old page folds down and out, new page drops in from the top */
+let turning=false;
+function turnPage(step){
+ if(turning)return;const box=$('history'),change=()=>{page+=step;renderHistoryPage()};
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches||!box.animate)return change();
+ turning=true;
+ box.animate([{transform:'none',opacity:1},{transform:'translateY(40px) scaleY(.85)',opacity:0}],{duration:180,easing:'ease-in'}).onfinish=()=>{
+  change();box.animate([{transform:'translateY(-40px)',opacity:0},{transform:'none',opacity:1}],{duration:240,easing:'ease-out'}).onfinish=()=>turning=false;
+ };
+}
+$('prev').onclick=()=>turnPage(-1);$('nextpage').onclick=()=>turnPage(1);
+
+/* 5. long deck names are shortened so the menu stays narrow; hover shows the full name */
+const shortName=n=>n.length>32?n.slice(0,20)+'…'+n.slice(-9):n;
+renderDecks=()=>{$('deck').replaceChildren(...decks.map(d=>{const o=el('option',`${shortName(d.name)} (${d.qs.length})`);o.value=d.id;o.title=d.name;return o}));$('deck').value=cur.id;$('deck').title=cur.name};
+
+/* 6. medals for the top three ranks */
+const board0=board;board=()=>{board0();for(const r of $('board').rows){const c=r.cells[0].firstChild,m={1:'🥇',2:'🥈',3:'🥉'}[c?.textContent];if(m&&r.cells[0].tagName==='TD')c.textContent=m}};
+
+renderDecks();board();setState(state);applyDistractionFreeFilter();renderHistoryPage();
+
 </script>
 </body>
 </html>
