@@ -663,7 +663,7 @@ const fresh=k=>({key:k,admin:'',claimedAt:0,aRev:0,approved:[],settings:{wpm:300
 let R=fresh(room.key),TM=null,asked=false,claimTimer;const pending=new Map();
 const loadRules=k=>{R={...fresh(k),...store.get('pb2:room:'+k,{})}};
 const save=()=>store.set('pb2:room:'+R.key,R),share=()=>{save();send({type:'room',R,TM})};
-const allowed=a=>R.key==='lobby'||a===R.admin||R.approved.includes(a);
+const allowed=a=>R.key!=='lobby'&&(a===R.admin||R.approved.includes(a));
 const adminOnline=()=>[...peers.values()].some(p=>p.account===R.admin);
 
 function assignPlayerColor(){Object.values(R.players).sort((a,b)=>a.joined-b.joined||a.id.localeCompare(b.id)).forEach((p,n)=>p.color=PALETTE[n%PALETTE.length])}
@@ -1386,29 +1386,7 @@ const apply2=applySettings;applySettings=()=>{apply2();renderLibrary()};
 renderLibrary();board();
 
 /* ===== Lobby question set, lobby lock, shared deck bank ===== */
-const SYM='H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'.split(' ');
-const ELE='Hydrogen Helium Lithium Beryllium Boron Carbon Nitrogen Oxygen Fluorine Neon Sodium Magnesium Aluminium Silicon Phosphorus Sulfur Chlorine Argon Potassium Calcium Scandium Titanium Vanadium Chromium Manganese Iron Cobalt Nickel Copper Zinc Gallium Germanium Arsenic Selenium Bromine Krypton Rubidium Strontium Yttrium Zirconium Niobium Molybdenum Technetium Ruthenium Rhodium Palladium Silver Cadmium Indium Tin Antimony Tellurium Iodine Xenon Caesium Barium Lanthanum Cerium Praseodymium Neodymium Promethium Samarium Europium Gadolinium Terbium Dysprosium Holmium Erbium Thulium Ytterbium Lutetium Hafnium Tantalum Tungsten Rhenium Osmium Iridium Platinum Gold Mercury Thallium Lead Bismuth Polonium Astatine Radon Francium Radium Actinium Thorium Protactinium Uranium Neptunium Plutonium Americium Curium Berkelium Californium Einsteinium Fermium Mendelevium Nobelium Lawrencium Rutherfordium Dubnium Seaborgium Bohrium Hassium Meitnerium Darmstadtium Roentgenium Copernicium Nihonium Flerovium Moscovium Livermorium Tennessine Oganesson'.split(' ');
-const ALT={Aluminium:['aluminum'],Caesium:['cesium'],Sulfur:['sulphur']};
-const TERMS='Mitochondrion:powerhouse of the cell;Ribosome:builds proteins;Nucleus:holds the cell’s DNA;Chloroplast:site of photosynthesis;Osmosis:water crossing a membrane;Mitosis:division into two identical cells;Meiosis:division that makes gametes;Enzyme:biological catalyst;Haemoglobin:carries oxygen in blood;Insulin:lowers blood sugar;Neuron:carries nerve impulses;Antibody:Y-shaped immune protein;Gravity:attraction between masses;Friction:force opposing sliding;Inertia:resistance to a change in motion;Momentum:mass times velocity;Refraction:bending of light between media;Diffraction:spreading of waves past an edge;Electron:negative particle in atoms;Proton:positive particle in the nucleus;Neutron:uncharged particle in the nucleus;Photon:particle of light;Isotope:same protons, different neutrons;Catalyst:speeds a reaction without being used up;Oxidation:loss of electrons;Reduction:gain of electrons;Sublimation:solid turning straight to gas;Condensation:gas turning to liquid;Tectonics:theory of moving plates;Erosion:wearing away and carrying off rock;Magma:molten rock underground;Stratosphere:layer holding the ozone;Mercury:planet closest to the Sun;Jupiter:largest planet;Saturn:planet famous for rings;Supernova:exploding star;Galaxy:vast system of stars;Algorithm:step-by-step procedure;Entropy:measure of disorder;Voltage:electric potential difference;Amoeba:single-celled organism that moves with false feet;Chlorophyll:green pigment that traps light;Capillary:narrowest blood vessel;Vaccine:trains the immune system against a disease;Density:mass divided by volume;Frequency:number of waves per second;Alkali:base that dissolves in water;Fossil:preserved trace of ancient life;Comet:icy body with a glowing tail;Chromosome:threadlike package of DNA'.split(';');
-function scienceSet(){
- const out=[],add=(clues,answer,level,category,accept=[])=>out.push({...T(clues+' For 10 points, name this '+(category==='Science'?'term.':category==='Organic chemistry'?'compound.':category==='Maths and units'?'prefix.':'element.'),answer,accept,category),level,source:'Lobby science'});
- const common=new Set([1,2,6,7,8,10,11,12,13,14,15,16,17,18,19,20,26,29,30,47,50,53,79,80,82,92]);
- ELE.forEach((n,x)=>{const z=x+1,s=SYM[x],lv=common.has(z)?'Easy':z>92?'Hard':'Medium',a=ALT[n]||[],period=[2,10,18,36,54,86,118].findIndex(e=>z<=e)+1;
-  add(`In period ${period}, this element sits ${x?'just after the element with symbol '+SYM[x-1]:'at the very start of the table'}${z<118?' and just before '+SYM[x+1]:' at the very end'}.`,n,lv,'Chemistry',a);
-  add(`This element is in period ${period} of the periodic table. Its atoms have ${z} protons.`,n,lv,'Chemistry',a);
-  add(`This element’s symbol has ${s.length} letter${s.length>1?'s':''}. That symbol is “${s}”.`,n,lv,'Chemistry',a);
-  if(z<=30)add(`A neutral atom of this element has ${z} electron${z>1?'s':''}.`,n,'Medium','Chemistry',a)});
- const root='meth eth prop but pent hex hept oct non dec undec dodec'.split(' ');
- root.forEach((r,x)=>{const n=x+1,f=(c,h,o='')=>`C${c>1?c:''}H${h}${o}`,lv=n<4?'Easy':n<9?'Medium':'Hard';
-  add(`This straight-chain saturated hydrocarbon has the formula ${f(n,2*n+2)}.`,r+'ane',lv,'Organic chemistry');
-  add(`This straight-chain primary alcohol has the formula ${f(n,2*n+1,'OH')}.`,r+'anol',lv,'Organic chemistry',[`1-${r}anol`]);
-  if(n>1){add(`This straight-chain hydrocarbon with one double bond has the formula ${f(n,2*n)}.`,r+'ene',lv,'Organic chemistry',[`1-${r}ene`]);add(`This straight-chain hydrocarbon with one triple bond has the formula ${f(n,2*n-2)}.`,r+'yne',lv,'Organic chemistry',[`1-${r}yne`])}});
- 'quetta:30 ronna:27 yotta:24 zetta:21 exa:18 peta:15 tera:12 giga:9 mega:6 kilo:3 hecto:2 deci:-1 centi:-2 milli:-3 micro:-6 nano:-9 pico:-12 femto:-15 atto:-18 zepto:-21'.split(' ').forEach(p=>{const[n,e]=p.split(':');add(`This SI prefix means ten to the power ${e}.`,n,Math.abs(e)<=9?'Medium':'Hard','Maths and units')});
- for(const t of TERMS){const[a,c]=t.split(':');add(`This scientific term has ${a.length} letters and begins with “${a[0]}”. It is known as: ${c}.`,a,'Medium','Science')}
- return out.slice(0,500);
-}
-const lobbyDeck={id:'lobby500',name:'Lobby Science',qs:scienceSet()};
-fetch('/lobby-questions.json').then(r=>r.ok?r.json():null).then(j=>{const qs=j&&parseDeck(JSON.stringify(j)).qs;if(qs?.length){lobbyDeck.qs=qs;if(room.key==='lobby'){queue=[];applySettings()}}}).catch(()=>{});
+const lobbyDeck={id:'lobby500',name:'Lobby Science',qs:[T('Loading','Loading',[],'Science')]};
 
 const inLobby=()=>room.key==='lobby';
 function lobbyGate(){
@@ -1445,6 +1423,66 @@ async function useShared(d){
 }
 $('notes').parentElement.after(el('p','Decks you create are added to “external decks” for anyone to use. Don’t upload private notes.','mute'));
 applySettings();
+
+/* ===== Pyramidal Lobby set, welcome over blur, short leaderboard, panel motion, Lobby lock ===== */
+const F=' For 10 points, ';
+const PYR=[
+['An array of junctions obeying the second Josephson relation is used to realise the standard unit of this quantity. Its line integral around a closed loop vanishes in a static field, the basis of Kirchhoff’s loop rule. It is identical across every branch of a parallel circuit.'+F+'name this quantity measured in volts.','Voltage',['potential difference','electric potential'],'Medium','Physics'],
+['Peter Mitchell proposed that a proton gradient across this structure’s inner membrane drives synthesis. It is usually inherited from the mother and carries its own circular genome. Its folds are called cristae.'+F+'name this “powerhouse of the cell”.','Mitochondrion',['mitochondria'],'Easy','Biology'],
+['The Sackur–Tetrode equation gives this quantity for a monatomic ideal gas. Boltzmann’s tombstone relates it to the logarithm of the number of microstates. It never decreases in an isolated system.'+F+'name this quantity often described as disorder.','Entropy',[],'Medium','Physics'],
+['Wolfgang Pauli proposed this particle in a 1930 letter to rescue energy conservation in beta decay. Cowan and Reines first detected it beside a nuclear reactor. Trillions pass through your body every second.'+F+'name this nearly massless, chargeless particle.','Neutrino',['antineutrino'],'Medium','Physics'],
+['Robert Hill showed that isolated organelles could release the gas produced by this process without carbon dioxide. Its carbon-fixing cycle relies on RuBisCO. Its light reactions split water in thylakoids.'+F+'name this process by which plants make food from sunlight.','Photosynthesis',[],'Easy','Biology'],
+['Frederick Sanger determined the amino acid sequence of this protein, which has two chains joined by disulfide bridges. Banting and Best isolated it in Toronto. It is made by beta cells of the pancreas.'+F+'name this hormone that lowers blood sugar.','Insulin',[],'Easy','Biology'],
+['Kamerlingh Onnes first liquefied this substance in 1908. Below about 2.17 kelvin one isotope of it flows without viscosity. Janssen and Lockyer found evidence of it in sunlight before it was isolated on Earth.'+F+'name this noble gas used in party balloons.','Helium',['He'],'Medium','Chemistry'],
+['Erwin Chargaff found that two pairs of its components occur in equal amounts. Photo 51, from Rosalind Franklin’s laboratory, revealed its shape. Watson and Crick described it as a double helix.'+F+'name this molecule that carries genetic information.','DNA',['deoxyribonucleic acid'],'Easy','Biology'],
+['The entropy of this object is proportional to the area of its boundary, according to Bekenstein. Hawking predicted that it slowly radiates. Its point of no return is the event horizon.'+F+'name this object from which light cannot escape.','Black hole',[],'Easy','Astronomy'],
+['The slow advance of this body’s perihelion, unexplained by Newton, was an early triumph of general relativity. It rotates three times for every two orbits. MESSENGER mapped its cratered surface.'+F+'name the planet closest to the Sun.','Mercury',[],'Medium','Astronomy'],
+['Plots of reciprocal rate against reciprocal substrate concentration, named for Lineweaver and Burk, describe these molecules. Emil Fischer likened their action to a lock and key. They lower activation energy.'+F+'name these protein catalysts.','Enzyme',['enzymes'],'Medium','Biochemistry'],
+['Symmetric magnetic stripes on the sea floor, explained by Vine and Matthews, supported this theory. It grew from Alfred Wegener’s idea of continental drift. It explains many earthquakes and volcanoes.'+F+'name this theory of Earth’s moving slabs.','Plate tectonics',['tectonics','tectonic plate theory'],'Medium','Earth science'],
+['Molecular orbital theory explains why the ground state of this element’s diatomic form is paramagnetic. Priestley made it by heating mercuric oxide, and Lavoisier named it. It makes up about a fifth of air.'+F+'name this gas we need to breathe.','Oxygen',['O2'],'Easy','Chemistry'],
+['Scheelite is an ore of this element, which the Elhuyar brothers first isolated. It has the highest melting point of any metal. It was long used in light bulb filaments.'+F+'name this element with symbol W.','Tungsten',['wolfram'],'Hard','Chemistry'],
+['Dorothy Hodgkin determined this compound’s structure, confirming its four-membered beta-lactam ring. Florey and Chain turned it into a medicine. Alexander Fleming noticed its effect on a mouldy plate.'+F+'name this first widely used antibiotic.','Penicillin',[],'Medium','Medicine'],
+['Fermat’s principle of least time can be used to derive the law governing this effect. That law relates the sines of two angles and is named for Snell. It makes a straw in water look bent.'+F+'name this bending of light between materials.','Refraction',[],'Medium','Physics'],
+['Hodgkin and Huxley modelled signalling in these cells using the giant axon of a squid. Santiago Ramón y Cajal argued that they are separate units. They communicate across synapses.'+F+'name these cells of the nervous system.','Neuron',['neurons','nerve cell'],'Medium','Biology'],
+['Noether’s theorem links conservation of this quantity to symmetry under spatial translation. Its change equals impulse. It is conserved in both elastic and inelastic collisions.'+F+'name this product of mass and velocity.','Momentum',['linear momentum'],'Hard','Physics'],
+['A layer of metallic hydrogen is thought to generate this body’s powerful magnetic field. Its moon Europa may hide an ocean. It has a long-lived storm called the Great Red Spot.'+F+'name the largest planet.','Jupiter',[],'Easy','Astronomy'],
+['Van ’t Hoff and Le Bel proposed that this element’s four bonds point to the corners of a tetrahedron. Its forms include fullerenes and graphene. Diamond and graphite are made of it.'+F+'name this element at the heart of organic chemistry.','Carbon',[],'Hard','Chemistry']];
+lobbyDeck.qs=PYR.map(([question,answer,accept,level,category])=>({...T(question,answer,accept,category),level,source:'Lobby science'}));
+fetch('/lobby-questions.json').then(r=>r.ok?r.json():null).then(j=>{const qs=j&&parseDeck(JSON.stringify(j)).qs;if(qs?.length){lobbyDeck.qs=qs;if(inLobby()){queue=[];applySettings()}}}).catch(()=>{});
+
+/* 5. the Lobby has fixed rules: nothing in Admin Settings can be changed */
+const apply4=applySettings;applySettings=()=>{
+ if(inLobby())R.settings={...fresh('lobby').settings,fixed:false,secs:25,blocked:{list:[]}};
+ apply4();
+ if(inLobby()){document.querySelectorAll('#adminbox button,#adminbox select,#sources input,#secs').forEach(x=>x.disabled=true);$('adminbox').replaceChildren(el('p','Room rules are locked in the Lobby.','mute'))}
+};
+
+/* 1. welcome box over a blurred Lobby on a first visit */
+document.head.insertAdjacentHTML('beforeend','<style>#welcome::backdrop{background:#0004;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}tr.more td{text-align:center!important;cursor:pointer;color:var(--mute)}tr.more b{display:inline-block;border-radius:10px;padding:0 8px;margin:0 3px;background:var(--line)}tr.cut{display:none}</style>');
+if(!store.get('pb2:welcomed',false)&&inLobby()&&!document.querySelector('dialog[open]')){$('wpass').value=randomPass();$('welcome').showModal()}
+$('welcome').addEventListener('close',()=>store.set('pb2:welcomed',true));
+
+/* 2. more than 8 players: top 3, you and the last 2 stay; click to see the rest */
+let allShown=false;const board3=board;board=()=>{
+ board3();const body=$('board'),list=[...body.rows].filter((r,n)=>n&&!r.classList.contains('teamrow'));if(list.length<=8)return;
+ const cut=list.filter((r,n)=>n>2&&n<list.length-2&&!r.textContent.includes('(you)'));if(!cut.length)return;
+ if(!allShown)cut.forEach(r=>r.classList.add('cut'));
+ const row=el('tr',null,'more'),td=el('td');td.colSpan=5;
+ if(allShown)td.textContent='Show fewer players';else{const active=new Set([account,...[...peers.values()].map(p=>p.account)]).size;td.append(`(${cut.length} hidden) `,el('b',active),'active ',el('b',list.length),'users')}
+ row.onclick=()=>{allShown=!allShown;board()};row.append(td);cut[0].before(row);
+};
+
+/* 3. Upload docs and External decks fold down to open and fold up to close */
+const folded={opacity:0,transform:'translateY(-24px)',clipPath:'inset(0 0 100% 0)'},flat={opacity:1,transform:'none',clipPath:'inset(0 0 0 0)'},ease='cubic-bezier(.33,0,.2,1)';
+for(const d of[$('studio'),$('bank')]){
+ const show=d.showModal.bind(d),shut=d.close.bind(d);
+ d.showModal=()=>{d.getAnimations().forEach(a=>a.cancel());show();if(!still2.matches)d.animate([folded,flat],{duration:380,easing:ease})};
+ d.close=()=>{if(still2.matches||!d.open)return shut();d.animate([flat,folded],{duration:280,easing:ease,fill:'forwards'}).onfinish=e=>{shut();e.target.cancel()}};
+ d.addEventListener('cancel',e=>{e.preventDefault();d.close()});
+ d.querySelectorAll('details').forEach(x=>x.addEventListener('toggle',()=>{if(x.open)[...x.children].slice(1).forEach(c=>unfold(c,0,320))}));
+}
+new MutationObserver(()=>[...$('banklist').children].slice(0,12).forEach((c,n)=>unfold(c,n*40,300))).observe($('banklist'),{childList:true});
+applySettings();board();
 
 </script>
 </body>
