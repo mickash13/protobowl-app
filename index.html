@@ -950,8 +950,8 @@ const watch=new MutationObserver(list=>{if(list.some(m=>m.target===$('history')&
 for(const id of['feed','history'])watch.observe($(id),{childList:true,subtree:true});
 
 /* --- 24 hour room life --- */
-const DAY=864e5;
-const stamp=t=>{R.createdAt=t;R.resetAt=t+DAY;window.pbEpoch=t};
+const life=()=>R.key==='lobby'?864e5:432e5;
+const stamp=t=>{R.createdAt=t;R.resetAt=t+life();window.pbEpoch=t};
 function wipeRoom(start){
  stamp(start);R.players={};R.events=[];stash.delete(R.key);
  stop();clearTimeout(hold);lock=null;TM=null;q=null;queue=[];round=0;rows.clear();chats.clear();draft=null;
@@ -959,10 +959,11 @@ function wipeRoom(start){
  $('history').replaceChildren();$('feed').replaceChildren();
  Object.assign(st,{score:0,correct:0,wrong:0,powers:0,seen:0,negs:0,prompts:0});log=[];
  for(const p of peers.values())Object.assign(p,{score:0,negs:0,powers:0,prompts:0});
- note('This room started a fresh 24 hours.');save();stats();
+ note('This room has been reset.');save();stats();
 }
 function checkRoomExpiry(){
- if(R.resetAt&&now()>=R.resetAt)wipeRoom(R.resetAt+Math.floor((now()-R.resetAt)/DAY)*DAY);
+ if(R.resetAt>R.createdAt+life())R.resetAt=R.createdAt+life();
+ if(R.resetAt&&now()>=R.resetAt)wipeRoom(R.resetAt+Math.floor((now()-R.resetAt)/life())*life());
  else window.pbEpoch=R.createdAt||0;
 }
 const merge0=merge;merge=x=>{
@@ -975,7 +976,7 @@ const merge0=merge;merge=x=>{
  }
  merge0(x);
 };
-const msg2=onRoomMessage;onRoomMessage=m=>{if(m.type==='me'&&m.p.epoch&&window.pbEpoch&&m.p.epoch+DAY<=window.pbEpoch)return;msg2(m)};
+const msg2=onRoomMessage;onRoomMessage=m=>{if(m.type==='me'&&m.p.epoch&&window.pbEpoch&&m.p.epoch+life()<=window.pbEpoch)return;msg2(m)};
 const join0=joinRules;joinRules=()=>{window.pbEpoch=0;page=1;join0();checkRoomExpiry();setTimeout(()=>{if(!R.createdAt){stamp(now());share()}},3200)};
 setInterval(checkRoomExpiry,5000);
 if(!R.createdAt)setTimeout(()=>{if(!R.createdAt){stamp(now());share()}},3200);
@@ -1383,6 +1384,67 @@ const msg7=onRoomMessage;onRoomMessage=m=>{
 const enter3=enterRoom;enterRoom=v=>{enter3(v);renderLibrary()};
 const apply2=applySettings;applySettings=()=>{apply2();renderLibrary()};
 renderLibrary();board();
+
+/* ===== Lobby question set, lobby lock, shared deck bank ===== */
+const SYM='H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'.split(' ');
+const ELE='Hydrogen Helium Lithium Beryllium Boron Carbon Nitrogen Oxygen Fluorine Neon Sodium Magnesium Aluminium Silicon Phosphorus Sulfur Chlorine Argon Potassium Calcium Scandium Titanium Vanadium Chromium Manganese Iron Cobalt Nickel Copper Zinc Gallium Germanium Arsenic Selenium Bromine Krypton Rubidium Strontium Yttrium Zirconium Niobium Molybdenum Technetium Ruthenium Rhodium Palladium Silver Cadmium Indium Tin Antimony Tellurium Iodine Xenon Caesium Barium Lanthanum Cerium Praseodymium Neodymium Promethium Samarium Europium Gadolinium Terbium Dysprosium Holmium Erbium Thulium Ytterbium Lutetium Hafnium Tantalum Tungsten Rhenium Osmium Iridium Platinum Gold Mercury Thallium Lead Bismuth Polonium Astatine Radon Francium Radium Actinium Thorium Protactinium Uranium Neptunium Plutonium Americium Curium Berkelium Californium Einsteinium Fermium Mendelevium Nobelium Lawrencium Rutherfordium Dubnium Seaborgium Bohrium Hassium Meitnerium Darmstadtium Roentgenium Copernicium Nihonium Flerovium Moscovium Livermorium Tennessine Oganesson'.split(' ');
+const ALT={Aluminium:['aluminum'],Caesium:['cesium'],Sulfur:['sulphur']};
+const TERMS='Mitochondrion:powerhouse of the cell;Ribosome:builds proteins;Nucleus:holds the cell’s DNA;Chloroplast:site of photosynthesis;Osmosis:water crossing a membrane;Mitosis:division into two identical cells;Meiosis:division that makes gametes;Enzyme:biological catalyst;Haemoglobin:carries oxygen in blood;Insulin:lowers blood sugar;Neuron:carries nerve impulses;Antibody:Y-shaped immune protein;Gravity:attraction between masses;Friction:force opposing sliding;Inertia:resistance to a change in motion;Momentum:mass times velocity;Refraction:bending of light between media;Diffraction:spreading of waves past an edge;Electron:negative particle in atoms;Proton:positive particle in the nucleus;Neutron:uncharged particle in the nucleus;Photon:particle of light;Isotope:same protons, different neutrons;Catalyst:speeds a reaction without being used up;Oxidation:loss of electrons;Reduction:gain of electrons;Sublimation:solid turning straight to gas;Condensation:gas turning to liquid;Tectonics:theory of moving plates;Erosion:wearing away and carrying off rock;Magma:molten rock underground;Stratosphere:layer holding the ozone;Mercury:planet closest to the Sun;Jupiter:largest planet;Saturn:planet famous for rings;Supernova:exploding star;Galaxy:vast system of stars;Algorithm:step-by-step procedure;Entropy:measure of disorder;Voltage:electric potential difference;Amoeba:single-celled organism that moves with false feet;Chlorophyll:green pigment that traps light;Capillary:narrowest blood vessel;Vaccine:trains the immune system against a disease;Density:mass divided by volume;Frequency:number of waves per second;Alkali:base that dissolves in water;Fossil:preserved trace of ancient life;Comet:icy body with a glowing tail;Chromosome:threadlike package of DNA'.split(';');
+function scienceSet(){
+ const out=[],add=(clues,answer,level,category,accept=[])=>out.push({...T(clues+' For 10 points, name this '+(category==='Science'?'term.':category==='Organic chemistry'?'compound.':category==='Maths and units'?'prefix.':'element.'),answer,accept,category),level,source:'Lobby science'});
+ const common=new Set([1,2,6,7,8,10,11,12,13,14,15,16,17,18,19,20,26,29,30,47,50,53,79,80,82,92]);
+ ELE.forEach((n,x)=>{const z=x+1,s=SYM[x],lv=common.has(z)?'Easy':z>92?'Hard':'Medium',a=ALT[n]||[],period=[2,10,18,36,54,86,118].findIndex(e=>z<=e)+1;
+  add(`In period ${period}, this element sits ${x?'just after the element with symbol '+SYM[x-1]:'at the very start of the table'}${z<118?' and just before '+SYM[x+1]:' at the very end'}.`,n,lv,'Chemistry',a);
+  add(`This element is in period ${period} of the periodic table. Its atoms have ${z} protons.`,n,lv,'Chemistry',a);
+  add(`This element’s symbol has ${s.length} letter${s.length>1?'s':''}. That symbol is “${s}”.`,n,lv,'Chemistry',a);
+  if(z<=30)add(`A neutral atom of this element has ${z} electron${z>1?'s':''}.`,n,'Medium','Chemistry',a)});
+ const root='meth eth prop but pent hex hept oct non dec undec dodec'.split(' ');
+ root.forEach((r,x)=>{const n=x+1,f=(c,h,o='')=>`C${c>1?c:''}H${h}${o}`,lv=n<4?'Easy':n<9?'Medium':'Hard';
+  add(`This straight-chain saturated hydrocarbon has the formula ${f(n,2*n+2)}.`,r+'ane',lv,'Organic chemistry');
+  add(`This straight-chain primary alcohol has the formula ${f(n,2*n+1,'OH')}.`,r+'anol',lv,'Organic chemistry',[`1-${r}anol`]);
+  if(n>1){add(`This straight-chain hydrocarbon with one double bond has the formula ${f(n,2*n)}.`,r+'ene',lv,'Organic chemistry',[`1-${r}ene`]);add(`This straight-chain hydrocarbon with one triple bond has the formula ${f(n,2*n-2)}.`,r+'yne',lv,'Organic chemistry',[`1-${r}yne`])}});
+ 'quetta:30 ronna:27 yotta:24 zetta:21 exa:18 peta:15 tera:12 giga:9 mega:6 kilo:3 hecto:2 deci:-1 centi:-2 milli:-3 micro:-6 nano:-9 pico:-12 femto:-15 atto:-18 zepto:-21'.split(' ').forEach(p=>{const[n,e]=p.split(':');add(`This SI prefix means ten to the power ${e}.`,n,Math.abs(e)<=9?'Medium':'Hard','Maths and units')});
+ for(const t of TERMS){const[a,c]=t.split(':');add(`This scientific term has ${a.length} letters and begins with “${a[0]}”. It is known as: ${c}.`,a,'Medium','Science')}
+ return out.slice(0,500);
+}
+const lobbyDeck={id:'lobby500',name:'Lobby Science',qs:scienceSet()};
+fetch('/lobby-questions.json').then(r=>r.ok?r.json():null).then(j=>{const qs=j&&parseDeck(JSON.stringify(j)).qs;if(qs?.length){lobbyDeck.qs=qs;if(room.key==='lobby'){queue=[];applySettings()}}}).catch(()=>{});
+
+const inLobby=()=>room.key==='lobby';
+function lobbyGate(){
+ if(inLobby()){if(cur!==lobbyDeck){cur=lobbyDeck;queue=[]}}else if(cur===lobbyDeck){cur=decks.find(d=>d.id===store.get('td-active'))||decks[0];queue=[]}
+}
+$('sources').before(el('p','Uploading is off in the Lobby. Make or join another room to use your own deck.','mute'));
+const lockNote=$('sources').previousSibling;
+const render2=renderDecks;renderDecks=()=>{if(!inLobby())return render2();$('deck').replaceChildren(el('option',`Lobby Science (${lobbyDeck.qs.length})`))};
+const apply3=applySettings;applySettings=()=>{lobbyGate();apply3();lockNote.hidden=!inLobby();if(inLobby())for(const id of['deck','del','open'])$(id).disabled=true};
+const enter4=enterRoom;enterRoom=v=>{enter4(v);applySettings()};
+
+/* shared bank: a Supabase table everyone can read and add to. No room names are stored */
+let kind='online';document.addEventListener('click',e=>{if(e.target.id==='ai')kind='ai';if(['local','json'].includes(e.target.id))kind='online'},true);
+async function db(){const c=await config;if(!c.supabaseUrl||!window.supabase)throw Error('Connect Supabase to use the shared bank.');client=client||window.supabase.createClient(c.supabaseUrl,c.supabaseAnonKey);return client.from('shared_decks')}
+async function contribute(d,k){try{const{error}=await(await db()).upsert({id:d.id,name:d.name.slice(0,80),kind:k,n:d.qs.length,questions:d.qs},{onConflict:'id',ignoreDuplicates:true});if(error)throw error}catch{toast('This deck was saved for you, but could not be added to external decks.')}}
+const add3=addDeck;addDeck=(a,b)=>{if(inLobby())return say('Uploading is off in the Lobby. Join or make another room.');const before=cur;add3(a,b);if(cur!==before)contribute(cur,kind)};
+document.body.insertAdjacentHTML('beforeend','<dialog id="bank"><div class="row"><b style="margin-right:auto">Use external decks</b><button id="bankclose">Close</button></div><p class="mute">[AI] decks are listed first.</p><div id="banklist"></div></dialog>');
+$('deck').parentElement.insertAdjacentHTML('beforeend','<button id="openbank">Use external decks</button>');
+$('bankclose').onclick=()=>$('bank').close();
+$('openbank').onclick=async()=>{
+ const box=$('banklist');box.textContent='Loading…';$('bank').showModal();
+ try{const{data,error}=await(await db()).select('id,name,kind,n').order('created_at',{ascending:false}).limit(200);if(error)throw Error(error.message);
+  data.sort((a,b)=>(b.kind==='ai')-(a.kind==='ai'));
+  box.replaceChildren(...data.map(d=>{const row=el('div',null,'row'),name=el('span',`${d.kind==='ai'?'★ [AI]':'[Online]'} ${d.name} (${d.n})`),use=el('button','Use');name.style.flex='1';use.disabled=inLobby()||!allowed(account);use.onclick=()=>useShared(d);row.append(name,use);return row}));
+  if(!data.length)box.textContent='No shared decks yet.';if(inLobby())box.prepend(el('p','Join or make another room to load one.','mute'));
+ }catch(e){box.textContent='Could not load external decks: '+e.message}
+};
+async function useShared(d){
+ try{const{data,error}=await(await db()).select('questions').eq('id',d.id).single();if(error)throw Error(error.message);
+  const qs=parseDeck(JSON.stringify(data.questions)).qs;if(!qs.length||inLobby()||!allowed(account))return;
+  const deck={id:d.id,name:d.name,qs};decks=[...decks.filter(x=>x.id!==d.id),deck];cur=deck;queue=[];store.set('td-decks',decks);store.set('td-active',d.id);
+  publishDeck();saveDeck(deck,true);applySettings();appendTimelineEvent('switched deck to '+shortName(d.name));$('bank').close();
+ }catch(e){toast('Could not load that deck: '+e.message)}
+}
+$('notes').parentElement.after(el('p','Decks you create are added to “external decks” for anyone to use. Don’t upload private notes.','mute'));
+applySettings();
 
 </script>
 </body>
