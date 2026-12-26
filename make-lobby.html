@@ -1,0 +1,26 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Make Lobby questions</title>
+<body style="font:16px system-ui;max-width:560px;margin:40px auto;padding:0 16px">
+<h1>Make 500 Lobby questions</h1><p>Uses your Gemini key stored in Vercel. Keep this tab open until it finishes, then download the file.</p>
+<button id="go">Start</button><p id="out" role="status"></p><a id="dl" hidden download="lobby-questions.json">Download lobby-questions.json</a>
+<script>
+const topics=['mechanics','electricity and magnetism','thermodynamics and waves','modern physics','elements and the periodic table','chemical reactions','organic chemistry','cell biology','genetics and evolution','human body','plants and ecology','microbes and medicine','astronomy','geology','weather and oceans','history of science','computer science','mathematics'];
+const done=[],seen=new Set();
+document.getElementById('go').onclick=async e=>{
+ e.target.disabled=true;let fails=0;
+ for(let n=0;done.length<500&&fails<6&&n<60;n++){
+  const topic=topics[n%topics.length];out.textContent=`${done.length} of 500 written. Working on ${topic}…`;
+  try{
+   const body={systemInstruction:{parts:[{text:'Write original, accurate, lively pyramidal quizbowl science tossups. Each has 4 to 5 sentences from obscure clues to famous ones, never names its answer, and ends with a "For 10 points, ..." giveaway. Across a batch use about 25% Easy, 55% Medium, 20% Hard. Only use facts you are sure of. Reply only with a JSON array of {"question","answer","accept":[],"level","category"}.'}]},
+    contents:[{role:'user',parts:[{text:`Write 20 tossups on ${topic}. Do not use these answers: ${[...seen].join(', ')}`}]}]};
+   const r=await fetch('/api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:'gemini-3.8-flash',body})});
+   const j=await r.json();if(!r.ok)throw Error(j.error?.message||r.status);
+   for(const q of JSON.parse(j.candidates[0].content.parts.map(p=>p.thought?'':p.text||'').join(''))){
+    const key=String(q.answer).toLowerCase();if(q.question&&q.answer&&!seen.has(key)&&done.length<500){seen.add(key);done.push(q)}}
+   fails=0;
+  }catch(err){fails++;out.textContent=`Problem: ${err.message}. Trying again in 20 seconds.`;await new Promise(f=>setTimeout(f,20000))}
+ }
+ out.textContent=`Finished with ${done.length} questions.`;
+ if(done.length){dl.href=URL.createObjectURL(new Blob([JSON.stringify({name:'Lobby Science',questions:done})],{type:'application/json'}));dl.hidden=false}
+ e.target.disabled=false;
+};
+</script></body></html>
